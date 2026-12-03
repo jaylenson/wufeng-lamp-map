@@ -253,8 +253,8 @@
   <div id="right-toggle" class="collapsed" onclick="toggleRightPanel()" title="收起/展開經緯度查詢">&#10094;</div>
   <div id="right-panel" class="collapsed">
     <h1>經緯度批次查詢</h1>
-    <div class="sub">每行輸入一組「緯度, 經度」，最多 50 筆，會換算成圖號座標並在地圖上用箭頭標示</div>
-    <textarea id="latlng-input" placeholder="24.051230, 120.684560&#10;24.052000, 120.685000&#10;..."></textarea>
+    <div class="sub">每行輸入一組「經度, 緯度」，最多 50 筆，會換算成圖號座標並在地圖上用箭頭標示</div>
+    <textarea id="latlng-input" placeholder="120.684560, 24.051230&#10;120.685000, 24.052000&#10;..."></textarea>
     <div id="rp-toolbar">
       <button class="rp-run" onclick="batchLookup()">批次查詢</button>
       <button class="rp-clear" onclick="clearBatchResults()">清除標記</button>
@@ -270,8 +270,8 @@ const counts = {"930001002": 32, "930001013": 298, "820001009": 619, "820001032"
 const elecOrder = ["930001002", "930001013", "820001009", "820001032", "780001003", "820001054", "930004061", "930004050", "780001014", "930004038", "820001101", "930004049", "780001070", "780001081", "780001069", "944870606", "820001021", "850001002", "850002003", "930004118", "780001116", "780001058", "839739204", "920001012", "920008031", "920008019", "920001001", "780001105", "920001023"];
 const categoryOrder = ["養工處電號", "產業園區電號", "公路電號"];       // ["養工處電號", "產業園區電號", ...]
 const categoryToElecs = {"養工處電號": ["780001003", "780001014", "780001058", "780001069", "780001070", "780001081", "780001105", "820001009", "820001021", "820001032", "850001002", "850002003", "920001001", "920001012", "930001002", "930001013"], "產業園區電號": ["780001116", "839739204", "920001023", "920008019", "920008031"], "公路電號": ["820001054", "820001101", "930004038", "930004049", "930004050", "930004061", "930004118", "944870606"], "其他電號": []};  // 分類 -> [elec, ...]
-const sheetExtent = {"minCol": 53, "maxCol": 70, "minRow": 12, "maxRow": 34}; // {minCol,maxCol,minRow,maxRow} 依圖號座標算出的圖幅範圍
-const sectorOrigins = {"G": {"x": 170000, "y": 2650000}, "R": {"x": 250000, "y": 2500000}}; // letter -> {x,y}，已知/已驗證的大區原點座標
+const sheetExtentByLetter = {"G": {"minCol": 53, "maxCol": 70, "minRow": 12, "maxRow": 34}}; // 大區字母 -> {minCol,maxCol,minRow,maxRow}
+const sectorOrigins = {"G": {"x": 170000, "y": 2650000}, "R": {"x": 250000, "y": 2500000}, "H": {"x": 250000, "y": 2650000}, "K": {"x": 170000, "y": 2600000}}; // letter -> {x,y}，已知/已驗證的大區原點座標
 const districtCounts = {"烏日區": 371, "霧峰區": 10209, "大里區": 5565, "太平區": 885, "行政區未定": 13}; // 行政區 -> 點位數量
 const districtOrder = ["霧峰區", "烏日區", "大里區", "太平區", "行政區未定"];    // 行政區顯示順序
 const elecDistricts = {"930001002": ["烏日區", "霧峰區"], "930001013": ["烏日區", "霧峰區"], "820001009": ["大里區", "太平區", "烏日區", "霧峰區"], "820001032": ["大里區", "太平區", "烏日區", "霧峰區"], "780001003": ["大里區", "霧峰區"], "820001054": ["烏日區", "霧峰區"], "930004061": ["行政區未定", "霧峰區"], "930004050": ["行政區未定", "霧峰區"], "780001014": ["大里區", "太平區", "霧峰區"], "930004038": ["霧峰區"], "820001101": ["霧峰區"], "930004049": ["大里區", "霧峰區"], "780001070": ["大里區"], "780001081": ["大里區"], "780001069": ["大里區"], "944870606": ["霧峰區"], "820001021": ["霧峰區"], "850001002": ["霧峰區"], "850002003": ["霧峰區"], "930004118": ["霧峰區"], "780001116": ["大里區"], "780001058": ["大里區"], "839739204": ["霧峰區"], "920001012": ["大里區", "太平區", "霧峰區"], "920008031": ["大里區", "太平區"], "920008019": ["大里區", "太平區"], "920001001": ["大里區", "太平區", "霧峰區"], "780001105": ["大里區"], "920001023": ["太平區"]}; // 電號 -> 該電號橫跨哪些行政區
@@ -572,11 +572,11 @@ function toggleSidebar() {
 }
 
 // ---- 圖幅索引網格（依台電圖號 PP/QQ 規則，主格 800m x 500m，內格 100m x 100m）----
-// 台電 G 區圖幅採 TWD67 TM2 座標，這裡用 proj4 做完整七參數(Bursa-Wolf)基準轉換，
-// 比路燈點位原本用的簡化平移量更精確；圖幅範圍(sheetExtent)則是從所有圖號座標
-// 的 PP/QQ 直接算出最小最大值，涵蓋整個資料範圍，不會因為前端解析文字而遺漏。
+// 台電圖號座標採 TWD67 TM2 座標，這裡用 proj4 做完整七參數(Bursa-Wolf)基準轉換，
+// 比路燈點位原本用的簡化平移量更精確；圖幅範圍(sheetExtentByLetter)是依「大區
+// 字母」分別從該大區底下所有圖號座標的 PP/QQ 算出最小最大值。資料庫可能同時橫跨
+// 多個大區，這裡逐一畫出每個大區各自的格線與標籤，不會把不同大區的 PP/QQ 混算。
 const TWD67_TM2 = '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=aust_SA +towgs84=-752,-358,-179,-0.0000011698,0.0000018398,0.0000009822,0.00002329 +units=m +no_defs';
-const SHEET_ORIGIN = { x: 170000, y: 2650000 };
 const SHEET_SIZE = { width: 800, height: 500, detail: 100 };
 const sheetMajorLayer = L.layerGroup();
 const sheetDetailLayer = L.layerGroup();
@@ -606,43 +606,49 @@ function addSheetLabel(code, latLng, corner) {
 }
 
 function buildSheetIndex() {
-    if (!Number.isFinite(sheetExtent.minCol) || typeof proj4 !== 'function') {
+    const letters = Object.keys(sheetExtentByLetter).filter(l => sectorOrigins[l]);
+    if (!letters.length || typeof proj4 !== 'function') {
         sheetToggle.checked = false;
         sheetToggle.disabled = true;
         return;
     }
 
-    const minX = SHEET_ORIGIN.x + sheetExtent.minCol * SHEET_SIZE.width;
-    const maxX = SHEET_ORIGIN.x + (sheetExtent.maxCol + 1) * SHEET_SIZE.width;
-    const minY = SHEET_ORIGIN.y + sheetExtent.minRow * SHEET_SIZE.height;
-    const maxY = SHEET_ORIGIN.y + (sheetExtent.maxRow + 1) * SHEET_SIZE.height;
     const majorStyle = { pane: 'sheetGridPane', color: '#b42318', weight: 1.5, opacity: 0.8, interactive: false };
     const detailStyle = { pane: 'sheetGridPane', color: '#64748b', weight: 0.7, opacity: 0.55, interactive: false };
 
-    for (let x = minX; x <= maxX; x += SHEET_SIZE.detail) {
-        const isMajor = (x - minX) % SHEET_SIZE.width === 0;
-        L.polyline([twd67ToLatLng(x, minY), twd67ToLatLng(x, maxY)], isMajor ? majorStyle : detailStyle)
-            .addTo(isMajor ? sheetMajorLayer : sheetDetailLayer);
-    }
-    for (let y = minY; y <= maxY; y += SHEET_SIZE.detail) {
-        const isMajor = (y - minY) % SHEET_SIZE.height === 0;
-        L.polyline([twd67ToLatLng(minX, y), twd67ToLatLng(maxX, y)], isMajor ? majorStyle : detailStyle)
-            .addTo(isMajor ? sheetMajorLayer : sheetDetailLayer);
-    }
+    letters.forEach(letter => {
+        const extent = sheetExtentByLetter[letter];
+        const origin = sectorOrigins[letter];
+        const minX = origin.x + extent.minCol * SHEET_SIZE.width;
+        const maxX = origin.x + (extent.maxCol + 1) * SHEET_SIZE.width;
+        const minY = origin.y + extent.minRow * SHEET_SIZE.height;
+        const maxY = origin.y + (extent.maxRow + 1) * SHEET_SIZE.height;
 
-    for (let col = sheetExtent.minCol; col <= sheetExtent.maxCol; col++) {
-        for (let row = sheetExtent.minRow; row <= sheetExtent.maxRow; row++) {
-            const code = `G${String(col).padStart(2, '0')}${String(row).padStart(2, '0')}`;
-            const west = SHEET_ORIGIN.x + col * SHEET_SIZE.width;
-            const east = west + SHEET_SIZE.width;
-            const south = SHEET_ORIGIN.y + row * SHEET_SIZE.height;
-            const north = south + SHEET_SIZE.height;
-            addSheetLabel(code, twd67ToLatLng(west, south), 'sw');
-            addSheetLabel(code, twd67ToLatLng(east, south), 'se');
-            addSheetLabel(code, twd67ToLatLng(west, north), 'nw');
-            addSheetLabel(code, twd67ToLatLng(east, north), 'ne');
+        for (let x = minX; x <= maxX; x += SHEET_SIZE.detail) {
+            const isMajor = Math.round(x - minX) % SHEET_SIZE.width === 0;
+            L.polyline([twd67ToLatLng(x, minY), twd67ToLatLng(x, maxY)], isMajor ? majorStyle : detailStyle)
+                .addTo(isMajor ? sheetMajorLayer : sheetDetailLayer);
         }
-    }
+        for (let y = minY; y <= maxY; y += SHEET_SIZE.detail) {
+            const isMajor = Math.round(y - minY) % SHEET_SIZE.height === 0;
+            L.polyline([twd67ToLatLng(minX, y), twd67ToLatLng(maxX, y)], isMajor ? majorStyle : detailStyle)
+                .addTo(isMajor ? sheetMajorLayer : sheetDetailLayer);
+        }
+
+        for (let col = extent.minCol; col <= extent.maxCol; col++) {
+            for (let row = extent.minRow; row <= extent.maxRow; row++) {
+                const code = `${letter}${String(col).padStart(2, '0')}${String(row).padStart(2, '0')}`;
+                const west = origin.x + col * SHEET_SIZE.width;
+                const east = west + SHEET_SIZE.width;
+                const south = origin.y + row * SHEET_SIZE.height;
+                const north = south + SHEET_SIZE.height;
+                addSheetLabel(code, twd67ToLatLng(west, south), 'sw');
+                addSheetLabel(code, twd67ToLatLng(east, south), 'se');
+                addSheetLabel(code, twd67ToLatLng(west, north), 'nw');
+                addSheetLabel(code, twd67ToLatLng(east, north), 'ne');
+            }
+        }
+    });
 }
 
 function syncSheetIndex() {
@@ -760,50 +766,56 @@ searchInput.addEventListener('keydown', (e) => {
 });
 
 // ---- 反查：點擊地圖上任一點，換算回台電圖號座標（跟搜尋功能互為逆運算）----
-// 格式規則：G + PP(2碼) + QQ(2碼) + R(1碼字母) + S(1碼字母) + T,U(各1碼)
+// 格式規則：大區字母 + PP(2碼) + QQ(2碼) + R(1碼字母) + S(1碼字母) + T,U(各1碼)
 // 若最後的 V,W（1公尺精度）剛好都是 0，就只顯示 9 碼（省略 V,W），
-// 否則顯示完整 11 碼；只在已知圖幅索引範圍內(G大區、且落在 sheetExtent 內)才會有結果。
+// 否則顯示完整 11 碼；依序嘗試資料庫裡出現過的每個大區，只有落在該大區自己的
+// 圖幅索引範圍(sheetExtentByLetter)內才算命中——不同大區在真實地理上不會重疊。
 const reverseLookupToggle = document.getElementById('reverse-lookup-toggle');
 let reverseLookupMarker = null;
 
 function latLngToGridCode(lat, lon) {
     if (typeof proj4 !== 'function') return null;
-    const origin = sectorOrigins['G'];
-    if (!origin) return null;
+    const [xWgs, yWgs] = proj4('WGS84', TWD67_TM2, [lon, lat]);
 
-    const [x, y] = proj4('WGS84', TWD67_TM2, [lon, lat]);
-    const dx = x - origin.x;
-    const dy = y - origin.y;
-    if (dx < 0 || dy < 0) return null;
+    for (const letter of Object.keys(sheetExtentByLetter)) {
+        const origin = sectorOrigins[letter];
+        const extent = sheetExtentByLetter[letter];
+        if (!origin) continue;
 
-    const pp = Math.floor(dx / SHEET_SIZE.width);
-    const qq = Math.floor(dy / SHEET_SIZE.height);
-    if (pp < sheetExtent.minCol || pp > sheetExtent.maxCol ||
-        qq < sheetExtent.minRow || qq > sheetExtent.maxRow) {
-        return null; // 超出目前圖幅索引範圍
+        const dx = xWgs - origin.x;
+        const dy = yWgs - origin.y;
+        if (dx < 0 || dy < 0) continue;
+
+        const pp = Math.floor(dx / SHEET_SIZE.width);
+        const qq = Math.floor(dy / SHEET_SIZE.height);
+        if (pp < extent.minCol || pp > extent.maxCol ||
+            qq < extent.minRow || qq > extent.maxRow) {
+            continue; // 不在這個大區的圖幅索引範圍內，換下一個大區試試
+        }
+
+        let remX = dx - pp * SHEET_SIZE.width;
+        const rIdx = Math.floor(remX / 100);
+        remX -= rIdx * 100;
+        const t = Math.floor(remX / 10);
+        const v = Math.round(remX - t * 10);
+
+        let remY = dy - qq * SHEET_SIZE.height;
+        const sIdx = Math.floor(remY / 100);
+        remY -= sIdx * 100;
+        const u = Math.floor(remY / 10);
+        const w = Math.round(remY - u * 10);
+
+        if (rIdx < 0 || rIdx > 7 || sIdx < 0 || sIdx > 4) continue;
+
+        const R = String.fromCharCode(65 + rIdx);
+        const S = String.fromCharCode(65 + sIdx);
+        let code = `${letter}${String(pp).padStart(2, '0')}${String(qq).padStart(2, '0')}${R}${S}${t}${u}`;
+        if (v !== 0 || w !== 0) {
+            code += `${v}${w}`;
+        }
+        return code;
     }
-
-    let remX = dx - pp * SHEET_SIZE.width;
-    const rIdx = Math.floor(remX / 100);
-    remX -= rIdx * 100;
-    const t = Math.floor(remX / 10);
-    const v = Math.round(remX - t * 10);
-
-    let remY = dy - qq * SHEET_SIZE.height;
-    const sIdx = Math.floor(remY / 100);
-    remY -= sIdx * 100;
-    const u = Math.floor(remY / 10);
-    const w = Math.round(remY - u * 10);
-
-    if (rIdx < 0 || rIdx > 7 || sIdx < 0 || sIdx > 4) return null;
-
-    const R = String.fromCharCode(65 + rIdx);
-    const S = String.fromCharCode(65 + sIdx);
-    let code = `G${String(pp).padStart(2, '0')}${String(qq).padStart(2, '0')}${R}${S}${t}${u}`;
-    if (v !== 0 || w !== 0) {
-        code += `${v}${w}`;
-    }
-    return code;
+    return null; // 每個大區都試過了，都不在有效範圍內
 }
 
 map.on('click', (e) => {
@@ -815,7 +827,7 @@ map.on('click', (e) => {
     if (!code) {
         L.popup({ maxWidth: 240 })
             .setLatLng(e.latlng)
-            .setContent('此位置超出目前已知的圖幅索引範圍（僅支援 G 大區、且在資料涵蓋範圍內），無法換算圖號座標。')
+            .setContent('此位置超出目前已知的圖幅索引範圍（僅支援資料庫涵蓋的大區與範圍），無法換算圖號座標。')
             .openOn(map);
         return;
     }
@@ -828,7 +840,7 @@ map.on('click', (e) => {
     ).openPopup();
 });
 
-// ---- 右側面板：經緯度批次查詢（輸入緯度,經度，換算成圖號座標，箭頭批次標示）----
+// ---- 右側面板：經緯度批次查詢（輸入「經度,緯度」，換算成圖號座標，箭頭批次標示）----
 // 跟左側清單一樣可以整個收起/展開，預設是收起的，不用時不佔版面。
 const MAX_BATCH_LOOKUP = 50;
 const batchMarkersLayer = L.layerGroup().addTo(map);
@@ -846,12 +858,14 @@ function escapeHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// 一行可以接受「緯度,經度」「緯度 經度」「緯度;經度」等分隔方式，小數位數不受限制。
+// 一行的順序是「經度, 緯度」（跟「含經緯度.xlsx」輸出的欄位順序一致，方便直接從
+// Excel 複製兩欄貼上；Excel 複製出來的兩欄是用 Tab 分隔，也吃得下）。
+// 可以接受「經度,緯度」「經度 經度」「經度;緯度」「Tab」等分隔方式，小數位數不受限制。
 function parseLatLngLine(line) {
     const parts = line.split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
     if (parts.length < 2) return null;
-    const lat = parseFloat(parts[0]);
-    const lon = parseFloat(parts[1]);
+    const lon = parseFloat(parts[0]);
+    const lat = parseFloat(parts[1]);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
     return { lat, lon };
 }
@@ -961,12 +975,12 @@ function batchLookup() {
         const { lat, lon } = parsed;
         const code = latLngToGridCode(lat, lon);
         if (!code) {
-            row.innerHTML = `<span class="rp-idx">${idx + 1}</span><span class="rp-err">超出圖幅索引範圍：${lat}, ${lon}</span>`;
+            row.innerHTML = `<span class="rp-idx">${idx + 1}</span><span class="rp-err">超出圖幅索引範圍：${lon}, ${lat}</span>`;
             resultsDiv.appendChild(row);
             return;
         }
 
-        row.innerHTML = `<span class="rp-idx">${idx + 1}</span><span class="rp-code">${code}</span><span class="rp-coord">${lat.toFixed(6)}, ${lon.toFixed(6)}</span>`;
+        row.innerHTML = `<span class="rp-idx">${idx + 1}</span><span class="rp-code">${code}</span><span class="rp-coord">${lon.toFixed(6)}, ${lat.toFixed(6)}</span>`;
         row.classList.add('rp-clickable');
         row.title = '點一下，看看這筆對應到地圖上哪個箭頭';
         resultsDiv.appendChild(row);
